@@ -12,7 +12,7 @@ struct NoteTakerApp: App {
         MenuBarExtra {
             MenuView().environmentObject(model).environmentObject(model.calendar)
         } label: {
-            Image(systemName: model.recording == nil ? "waveform" : "record.circle.fill")
+            MenuBarLabel(model: model, calendar: model.calendar)
         }
         .menuBarExtraStyle(.window)
 
@@ -42,6 +42,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 }
 
 // MARK: Menu bar
+
+/// The menu bar shows the next meeting and a countdown, like "Cashbook: Daily stan... · in 36m".
+struct MenuBarLabel: View {
+    @ObservedObject var model: AppModel
+    @ObservedObject var calendar: CalendarModel
+
+    var body: some View {
+        if let meeting = model.recording {
+            Image(systemName: "record.circle.fill")
+            Text("\(Self.short(meeting.title)) · \(Int(calendar.now.timeIntervalSince(meeting.start) / 60))m")
+        } else if let next = calendar.upcoming.first(where: { $0.endDate > calendar.now }), next.startDate.timeIntervalSince(calendar.now) < 12 * 3600 {
+            Image(systemName: "waveform")
+            Text("\(Self.short(next.title ?? "Meeting")) · \(Self.until(next.startDate, from: calendar.now))")
+        } else {
+            Image(systemName: "waveform")
+        }
+    }
+
+    static func short(_ title: String) -> String {
+        title.count > 20 ? title.prefix(19).trimmingCharacters(in: .whitespaces) + "\u{2026}" : title
+    }
+
+    static func until(_ start: Date, from now: Date) -> String {
+        let minutes = Int((start.timeIntervalSince(now) / 60).rounded(.up))
+        if minutes <= 0 { return "now" }
+        return minutes < 60 ? "in \(minutes)m" : "in \(minutes / 60)h \(minutes % 60)m"
+    }
+}
 
 struct MenuView: View {
     @EnvironmentObject var model: AppModel

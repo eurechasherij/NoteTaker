@@ -11,9 +11,12 @@ final class CalendarModel: ObservableObject {
     @Published private(set) var access = Access.unknown
     @Published private(set) var upcoming: [EKEvent] = []
     @Published private(set) var lastSync: Date?
+    /// Ticks every 20 seconds so the menu bar countdown stays current.
+    @Published private(set) var now = Date()
 
     private let store = EKEventStore()
     private var timer: Timer?
+    private var clock: Timer?
 
     init() {
         NotificationCenter.default.addObserver(forName: .EKEventStoreChanged, object: store, queue: .main) { [weak self] _ in
@@ -22,6 +25,13 @@ final class CalendarModel: ObservableObject {
         // Moved or cancelled meetings: ask macOS to re-sync every 15 minutes, on top of its own push updates.
         timer = Timer.scheduledTimer(withTimeInterval: 15 * 60, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.refresh() }
+        }
+        startClock()
+    }
+
+    private func startClock() {
+        clock = Timer.scheduledTimer(withTimeInterval: 20, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.now = Date() }
         }
     }
 
