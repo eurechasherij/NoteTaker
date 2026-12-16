@@ -17,7 +17,7 @@ struct NoteTakerApp: App {
         .menuBarExtraStyle(.window)
 
         Window("Meetings", id: "meetings") {
-            MeetingsView().environmentObject(model)
+            MeetingsView().environmentObject(model).environmentObject(model.calendar)
         }
         .defaultSize(width: 900, height: 600)
         .defaultLaunchBehavior(.suppressed)
@@ -201,9 +201,86 @@ struct MeetingsView: View {
             if let meeting = model.meetings.first(where: { $0.id == selection }) {
                 MeetingDetail(meeting: meeting)
             } else {
-                Text("Select a meeting").foregroundStyle(.secondary)
+                UpcomingView()
             }
         }
+    }
+}
+
+/// Next 7 days, grouped by day: the date on the left, that day's meetings on the right.
+struct UpcomingView: View {
+    @EnvironmentObject var model: AppModel
+    @EnvironmentObject var calendar: CalendarModel
+
+    private var days: [(Date, [EKEvent])] {
+        let grouped = Dictionary(grouping: calendar.upcoming.filter { $0.endDate > calendar.now }) {
+            Calendar.current.startOfDay(for: $0.startDate)
+        }
+        return grouped.keys.sorted().map { ($0, grouped[$0]!) }
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text("Upcoming").font(.headline).foregroundStyle(.secondary)
+                    Spacer()
+                    Button { calendar.refresh() } label: { Label("Refresh", systemImage: "arrow.clockwise") }
+                }
+                if calendar.access == .denied {
+                    Text("NoteTaker has no Calendar access. Allow it in System Settings > Privacy & Security > Calendars.")
+                        .foregroundStyle(.secondary)
+                } else if days.isEmpty {
+                    Text(calendar.access == .unknown ? "Waiting for Calendar access..." : "No meetings in the next 7 days.")
+                        .foregroundStyle(.secondary)
+                } else {
+                    VStack(spacing: 0) {
+                        ForEach(Array(days.enumerated()), id: \.element.0) { index, day in
+                            if index > 0 { Divider() }
+                            dayRow(day.0, day.1)
+                        }
+                    }
+                    .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 12))
+                    .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.quaternary))
+                }
+            }
+            .padding(24)
+            .frame(maxWidth: 640, alignment: .leading)
+        }
+    }
+
+    private func dayRow(_ day: Date, _ events: [EKEvent]) -> some View {
+        HStack(alignment: .top, spacing: 16) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(day.formatted(.dateTime.day())).font(.system(size: 28, weight: .medium)).monospacedDigit()
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(day.formatted(.dateTime.month(.abbreviated)))
+                    Text(day.formatted(.dateTime.weekday(.abbreviated)))
+                }
+                .foregroundStyle(.secondary)
+            }
+            .frame(width: 96, alignment: .leading)
+            VStack(alignment: .leading, spacing: 12) {
+                ForEach(events, id: \.eventIdentifier) { event in
+                    HStack(spacing: 10) {
+                        // The bar is the event's calendar color, so work and personal calendars stay apart.
+                        RoundedRectangle(cornerRadius: 1.5).fill(Color(cgColor: event.calendar.cgColor)).frame(width: 3)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(event.title ?? "Untitled").font(.title3)
+                            Text("\(event.startDate.formatted(date: .omitted, time: .shortened)) \u{2013} \(event.endDate.formatted(date: .omitted, time: .shortened))")
+                                .foregroundStyle(.secondary).monospacedDigit()
+                        }
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .contextMenu {
+                        if event.meetLink != nil { Button("Join and record") { model.joinAndRecord(event) } }
+                        Button("Record") { model.startRecording(event: event) }
+                    }
+                }
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
