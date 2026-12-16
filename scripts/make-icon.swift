@@ -1,4 +1,4 @@
-// Draws AppIcon.icns: paper waveform bars on ink (the menu bar symbol), one red dot for "recording".
+// Draws AppIcon.icns and the extension icons: paper waveform bars on ink (the menu bar symbol), one red dot for "recording".
 // Run: swift scripts/make-icon.swift  (then ./build.sh)
 import AppKit
 
@@ -6,20 +6,21 @@ let ink = NSColor(srgbRed: 0x1C / 255, green: 0x2B / 255, blue: 0x33 / 255, alph
 let paper = NSColor(srgbRed: 0xFA / 255, green: 0xFA / 255, blue: 0xF7 / 255, alpha: 1)
 let red = NSColor(srgbRed: 0xC2 / 255, green: 0x45 / 255, blue: 0x3D / 255, alpha: 1)
 
-func draw(_ size: CGFloat) -> Data {
+/// `inset` is the empty margin (macOS icon grid: 100 of 1024). Small icons get fewer, wider bars so they stay readable.
+func draw(_ size: CGFloat, inset: CGFloat = 100) -> Data {
     let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size), pixelsHigh: Int(size), bitsPerSample: 8,
                                samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
     NSGraphicsContext.saveGraphicsState()
     NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
     let s = size / 1024
-    // macOS icon grid: 824 pt body inside 1024, corner radius about 185.
-    let body = NSRect(x: 100 * s, y: 100 * s, width: 824 * s, height: 824 * s)
+    let body = NSRect(x: inset * s, y: inset * s, width: (1024 - 2 * inset) * s, height: (1024 - 2 * inset) * s)
     ink.setFill()
     NSBezierPath(roundedRect: body, xRadius: 185 * s, yRadius: 185 * s).fill()
 
     paper.setFill()
-    let heights: [CGFloat] = [150, 300, 470, 360, 220, 400, 260]
-    let barWidth: CGFloat = 52, gap: CGFloat = 34
+    let small = size < 64
+    let heights: [CGFloat] = small ? [260, 520, 380] : [150, 300, 470, 360, 220, 400, 260]
+    let barWidth: CGFloat = small ? 130 : 52, gap: CGFloat = small ? 90 : 34
     let total = CGFloat(heights.count) * barWidth + CGFloat(heights.count - 1) * gap
     var x = 512 - total / 2
     for h in heights {
@@ -29,7 +30,8 @@ func draw(_ size: CGFloat) -> Data {
     }
 
     red.setFill()
-    NSBezierPath(ovalIn: NSRect(x: 724 * s, y: 724 * s, width: 104 * s, height: 104 * s)).fill()
+    let dot: CGFloat = small ? 200 : 104
+    NSBezierPath(ovalIn: NSRect(x: (924 - inset - 96 - dot / 2 + 52) * s, y: (924 - inset - 96 - dot / 2 + 52) * s, width: dot * s, height: dot * s)).fill()
     NSGraphicsContext.restoreGraphicsState()
     return rep.representation(using: .png, properties: [:])!
 }
@@ -47,4 +49,8 @@ iconutil.arguments = ["-c", "icns", set.path, "-o", "AppIcon.icns"]
 try iconutil.run()
 iconutil.waitUntilExit()
 try draw(1024).write(to: URL(fileURLWithPath: "AppIcon-preview.png"))
+try FileManager.default.createDirectory(atPath: "extension/icons", withIntermediateDirectories: true)
+for size in [16, 32, 48, 128] {
+    try draw(CGFloat(size), inset: 40).write(to: URL(fileURLWithPath: "extension/icons/icon\(size).png"))
+}
 print("wrote AppIcon.icns")
