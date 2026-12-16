@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
-  "name": "NoteTaker Meet speakers",
-  "version": "0.1",
+  "name": "NoteTaker for Meet",
+  "version": "0.2",
   "description": "Tells the NoteTaker app on this Mac who is speaking in Google Meet, so transcripts get real names.",
   "content_scripts": [{ "matches": ["https://meet.google.com/*"], "js": ["content.js"] }],
   "background": { "service_worker": "background.js" },
