@@ -50,6 +50,13 @@ struct MeetingsView: View {
         }
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
+                Button { selection = .meeting(model.newNote()) } label: {
+                    Label("New note", systemImage: "square.and.pencil")
+                }
+                .help("Start a note without recording. You can still record into it later.")
+                .keyboardShortcut("n", modifiers: .command)
+            }
+            ToolbarItem(placement: .primaryAction) {
                 if let recording = model.recording {
                     Button { model.stopRecording(); selection = .meeting(recording.id) } label: {
                         Label("Stop recording", systemImage: "stop.circle.fill")
@@ -101,6 +108,7 @@ struct MeetingSidebarRow: View {
                     .foregroundStyle(.red)
                 case .transcribing, .summarizing: Text("Working...")
                 case .failed: Label("Failed", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
+                case .note: Text("Note")
                 case .done: EmptyView()
                 }
             }
@@ -311,7 +319,12 @@ struct MeetingDetail: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(meeting.title).font(.title.bold()).textSelection(.enabled)
+            if meeting.status == .note {
+                TextField("Title", text: Binding(get: { meeting.title }, set: { model.rename(meeting.id, to: $0) }))
+                    .font(.title.bold()).textFieldStyle(.plain)
+            } else {
+                Text(meeting.title).font(.title.bold()).textSelection(.enabled)
+            }
             Text(subtitle).foregroundStyle(.secondary)
         }
     }
@@ -325,6 +338,14 @@ struct MeetingDetail: View {
 
     @ViewBuilder private var status: some View {
         switch meeting.status {
+        case .note:
+            HStack(spacing: 12) {
+                Button { model.startRecording(event: nil, into: meeting) } label: { Label("Record into this note", systemImage: "record.circle") }
+                    .controlSize(.large)
+                    .disabled(model.recording != nil)
+                Text(meeting.notePath == nil ? "Saved in the app. It goes to your notes folder once it has text." : "Saved to your notes folder as you type.")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
         case .recording:
             HStack(spacing: 12) {
                 Circle().fill(.red).frame(width: 12, height: 12)
@@ -369,11 +390,11 @@ struct MeetingDetail: View {
                 .font(.body)
                 .scrollContentBackground(.hidden)
                 .padding(8)
-                .frame(minHeight: meeting.status == .recording ? 180 : 80)
+                .frame(minHeight: meeting.status == .note ? 320 : meeting.status == .recording ? 180 : 80)
                 .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 8))
                 .overlay(alignment: .topLeading) {
                     if meeting.notes.isEmpty {
-                        Text("Type while you talk. Claude uses these notes for the summary.")
+                        Text(meeting.status == .note ? "Write your note." : "Type while you talk. Claude uses these notes for the summary.")
                             .foregroundStyle(.tertiary).padding(.horizontal, 13).padding(.vertical, 8).allowsHitTesting(false)
                     }
                 }

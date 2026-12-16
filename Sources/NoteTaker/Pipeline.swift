@@ -117,7 +117,8 @@ struct Pipeline {
 
     // MARK: Note
 
-    private func write(_ meeting: Meeting, lines: [Line], summary: String) throws -> URL {
+    func write(_ meeting: Meeting, lines: [Line], summary: String) throws -> URL {
+        let recorded = meeting.status != .note
         let url: URL
         if let path = meeting.notePath {
             url = URL(fileURLWithPath: path)
@@ -139,16 +140,17 @@ struct Pipeline {
 
         - ID: `\(meeting.id.uuidString.lowercased())`
         - Date: \(Self.localISO.string(from: meeting.start))
-        - Duration: \(minutes) min
-        - Participants: \(participants.isEmpty ? "unknown" : participants.joined(separator: ", "))
-        - Recorded with NoteTaker, transcribed on this Mac with \(model)
+        \(recorded ? "- Duration: \(minutes) min\n" : "")- Participants: \(participants.isEmpty ? "unknown" : participants.joined(separator: ", "))
+        - \(recorded ? "Recorded with NoteTaker, transcribed on this Mac with \(model)" : "Written in NoteTaker, not recorded")
 
         """
         let notes = meeting.notes.trimmingCharacters(in: .whitespacesAndNewlines)
         if !notes.isEmpty { note += "\n## Your notes\n\n\(notes)\n" }
         if !summary.isEmpty { note += "\n\(summary.trimmingCharacters(in: .whitespacesAndNewlines))\n" }
-        note += "\n## Transcript\n\n"
-        note += lines.isEmpty ? "_No speech was found in the recording._\n" : render(lines) + "\n"
+        if recorded {
+            note += "\n## Transcript\n\n"
+            note += lines.isEmpty ? "_No speech was found in the recording._\n" : render(lines) + "\n"
+        }
         try note.write(to: url, atomically: true, encoding: .utf8)
         return url
     }

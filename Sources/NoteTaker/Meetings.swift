@@ -28,7 +28,8 @@ enum Setting {
 }
 
 struct Meeting: Codable, Identifiable, Hashable {
-    enum Status: String, Codable { case recording, transcribing, summarizing, done, failed }
+    /// `note`: written only, nothing recorded (yet).
+    enum Status: String, Codable { case note, recording, transcribing, summarizing, done, failed }
 
     var id = UUID()
     var title: String
@@ -112,12 +113,26 @@ final class AppModel: ObservableObject {
         Task { await calendar.connect() }
     }
 
+    /// A note to type in, nothing recorded. The meeting on the calendar right now gives it its title.
+    func newNote() -> Meeting.ID {
+        let event = calendar.current()
+        var meeting = Meeting(title: event?.title ?? "Note \(Date().formatted(date: .abbreviated, time: .shortened))")
+        meeting.attendees = event?.attendeeNames ?? []
+        meeting.status = .note
+        try? meeting.save()
+        upsert(meeting)
+        return meeting.id
+    }
+
+    /// Records into `note` when given, so what was typed before the call stays with it.
     @discardableResult
-    func startRecording(event: EKEvent?) -> Meeting.ID? {
+    func startRecording(event: EKEvent?, into note: Meeting? = nil) -> Meeting.ID? {
         guard recording == nil else { return recording?.id }
         let event = event ?? calendar.current()
-        var meeting = Meeting(title: event?.title ?? "Meeting \(Date().formatted(date: .abbreviated, time: .shortened))")
-        meeting.attendees = event?.attendeeNames ?? []
+        var meeting = note ?? Meeting(title: event?.title ?? "Meeting \(Date().formatted(date: .abbreviated, time: .shortened))")
+        if note == nil { meeting.attendees = event?.attendeeNames ?? [] }
+        meeting.start = Date()
+        meeting.status = .recording
         do {
             try meeting.save()
             speakers.start(writingTo: meeting.speakersFile)
@@ -133,7 +148,7 @@ final class AppModel: ObservableObject {
             return meeting.id
         } catch {
             speakers.stop()
-            try? FileManager.default.removeItem(at: meeting.dir)
+            if note == nil { try? FileManager.default.removeItem(at: meeting.dir) } else { try? note?.save() }
             lastError = error.localizedDescription
             return nil
         }
@@ -149,6 +164,22 @@ final class AppModel: ObservableObject {
         guard let i = meetings.firstIndex(where: { $0.id == id }) else { return }
         meetings[i].notes = notes
         if recording?.id == id { recording?.notes = notes }
+        try? meetings[i].save()
+        if meetings[i].status == .note { writeNote(i) }
+    }
+
+    func rename(_ id: Meeting.ID, to title: String) {
+        guard let i = meetings.firstIndex(where: { $0.id == id }), meetings[i].status == .note else { return }
+        meetings[i].title = title
+        try? meetings[i].save()
+        writeNote(i)
+    }
+
+    /// A written-only note goes to the notes folder as soon as it has text, like a recorded one.
+    private func writeNote(_ i: Int) {
+        guard !meetings[i].notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              let url = try? Pipeline(settings: .current()).write(meetings[i], lines: [], summary: "") else { return }
+        meetings[i].notePath = url.path
         try? meetings[i].save()
     }
 

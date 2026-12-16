@@ -3,7 +3,7 @@
 A small macOS menu bar app that records meetings and writes Markdown notes. Everything runs on this Mac:
 
 - **Recording**: your microphone and the call audio (all system audio, through a Core Audio tap) go to separate files in `~/Library/Application Support/NoteTaker/meetings/<id>/`. No bot joins the call. A new file starts every 5 minutes, so if the app quits mid-meeting only the last few minutes are lost.
-- **Meetings window**: upcoming meetings with Join and record, New recording, a live timer with Stop recording, and a notes field you can type in during the call. Your notes go into the note and Claude uses them for the summary.
+- **Meetings window**: upcoming meetings with Join and record, New recording, New note (write without recording, record into it later), a live timer with Stop recording, and a notes field you can type in during the call. Your notes go into the note and Claude uses them for the summary.
 - **Transcription**: whisper.cpp runs inside the app with the model file you choose in Settings. It is loaded only while a meeting is transcribed, then freed. No server, no login service, no cloud speech-to-text. Set Languages to the codes your meetings use (for example `en, id`) so each piece is read as one of them; `auto` lets Whisper guess.
 - **Speaker names**: your mic lines get your name. Call lines get the name Google Meet showed as speaking (needs the extension below), else "Others".
 - **Summary**: the transcript text goes to Claude Code (`claude -p`, your own subscription). The audio never leaves the Mac.
