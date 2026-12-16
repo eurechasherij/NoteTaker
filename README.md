@@ -2,8 +2,9 @@
 
 A small macOS menu bar app that records meetings and writes Markdown notes. Everything runs on this Mac:
 
-- **Recording**: your microphone and the call audio (all system audio, through a Core Audio tap) go to separate files in `~/Library/Application Support/NoteTaker/meetings/<id>/`. No bot joins the call.
-- **Transcription**: whisper.cpp runs inside the app with the model file you choose in Settings. It is loaded only while a meeting is transcribed, then freed. No server, no login service, no cloud speech-to-text.
+- **Recording**: your microphone and the call audio (all system audio, through a Core Audio tap) go to separate files in `~/Library/Application Support/NoteTaker/meetings/<id>/`. No bot joins the call. A new file starts every 5 minutes, so if the app quits mid-meeting only the last few minutes are lost.
+- **Meetings window**: upcoming meetings with Join and record, New recording, a live timer with Stop recording, and a notes field you can type in during the call. Your notes go into the note and Claude uses them for the summary.
+- **Transcription**: whisper.cpp runs inside the app with the model file you choose in Settings. It is loaded only while a meeting is transcribed, then freed. No server, no login service, no cloud speech-to-text. Set Languages to the codes your meetings use (for example `en, id`) so each piece is read as one of them; `auto` lets Whisper guess.
 - **Speaker names**: your mic lines get your name. Call lines get the name Google Meet showed as speaking (needs the extension below), else "Others".
 - **Summary**: the transcript text goes to Claude Code (`claude -p`, your own subscription). The audio never leaves the Mac.
 - **Calendar**: Google Calendar through macOS Calendar. The menu shows your next meetings, has a refresh button, and re-syncs every 15 minutes, so moved or cancelled meetings update.
@@ -23,7 +24,7 @@ A small macOS menu bar app that records meetings and writes Markdown notes. Ever
 ./build.sh
 ```
 
-This builds a release, installs `~/Applications/NoteTaker.app` and signs it ad hoc. Open it once, then allow Microphone, System Audio Recording and Calendars when macOS asks. Because the signature is ad hoc, macOS may ask again after a rebuild.
+This builds a release, installs `~/Applications/NoteTaker.app` and signs it ad hoc, with the signing requirement pinned to the bundle id so permissions stay after a rebuild. Open it once, then allow Microphone, System Audio Recording and Calendars when macOS asks.
 
 Then open Settings from the menu and choose your Whisper model file. You can switch models at any time; "Transcribe again" on a meeting reruns it with the current model.
 

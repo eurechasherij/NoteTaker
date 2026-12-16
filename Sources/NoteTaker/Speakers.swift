@@ -16,14 +16,18 @@ struct Speakers {
         for line in text.split(separator: "\n") {
             guard let change = try? JSONDecoder().decode(Change.self, from: Data(line.utf8)) else { continue }
             let name = change.name.trimmingCharacters(in: .whitespaces)
-            speakers.changes.append((change.t / 1000 - start.timeIntervalSince1970, name.isEmpty || change.isSelf == true ? nil : name))
+            let real = !name.isEmpty && change.isSelf != true && name.range(of: Self.notAName, options: [.regularExpression, .caseInsensitive]) == nil
+            speakers.changes.append((change.t / 1000 - start.timeIntervalSince1970, real ? name : nil))
         }
         speakers.changes.sort { $0.0 < $1.0 }
         return speakers
     }
 
-    /// The person Meet showed as speaking for most of [from, to].
-    func speaker(from: Double, to: Double) -> String? {
+    /// Meet tooltips and buttons that older extension versions sent as names ("Pin X to your main screen").
+    private static let notAName = #"\b(you|your|you’re|pin|unpin|zoom|framed|video|screen|presentation)\b|[.?!]$"#
+
+    /// Seconds each person was shown as speaking within [from, to].
+    func talked(from: Double, to: Double) -> [String: Double] {
         var talked: [String: Double] = [:]
         for (i, (start, name)) in changes.enumerated() {
             guard let name else { continue }
@@ -31,7 +35,22 @@ struct Speakers {
             let overlap = min(end, to) - max(start, from)
             if overlap > 0 { talked[name, default: 0] += overlap }
         }
-        return talked.max { $0.value < $1.value }?.key
+        return talked
+    }
+
+    /// The person Meet showed as speaking for most of [from, to].
+    func speaker(from: Double, to: Double, excluding: String? = nil) -> String? {
+        talked(from: from, to: to).filter { $0.key != excluding }.max { $0.value < $1.value }?.key
+    }
+
+    /// Meet does not always mark your own tile. The name shown as speaking more while your mic has speech
+    /// than while the call audio has speech is you.
+    func selfName(mic: [Segment], call: [Segment]) -> String? {
+        func total(_ segments: [Segment]) -> [String: Double] {
+            segments.reduce(into: [:]) { sum, s in talked(from: s.start, to: s.end).forEach { sum[$0.key, default: 0] += $0.value } }
+        }
+        let onMic = total(mic), onCall = total(call)
+        return onMic.filter { $0.value > onCall[$0.key, default: 0] }.max { $0.value < $1.value }?.key
     }
 }
 

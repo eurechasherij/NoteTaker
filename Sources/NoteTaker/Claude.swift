@@ -19,6 +19,7 @@ enum Claude {
         Meeting: \(meeting.title)
         Date: \(meeting.start.formatted(date: .complete, time: .shortened))
         Attendees: \(meeting.attendees.isEmpty ? "unknown" : meeting.attendees.joined(separator: ", "))
+        \(meeting.notes.isEmpty ? "" : "\nNotes \(settings.yourName) wrote during the meeting (trust these over the transcript):\n\(meeting.notes)\n")
 
         Transcript:
         \(transcript)

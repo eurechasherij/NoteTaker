@@ -2,15 +2,16 @@ import AVFoundation
 import CoreAudio
 
 /// Records the microphone and all system audio (the call) into separate files.
-/// Each source writes parts named `<source>-<ms from start>.m4a`; a device change starts a new part,
-/// so switching to AirPods mid-call loses no audio.
+/// Each source writes parts named `<source>-<ms from start>.m4a`. A device change starts a new part,
+/// so switching to AirPods mid-call loses no audio, and so does every 5 minutes: an .m4a is only
+/// readable once closed, so a crash loses at most the part being written.
 final class Recorder {
     private let dir: URL
     private let startedAt: Date
     private let engine = AVAudioEngine()
     private let ioQueue = DispatchQueue(label: "notetaker.system-audio")
-    private var micFile: AVAudioFile?
-    private var sysFile: AVAudioFile?
+    private var micFile: Part?
+    private var sysFile: Part?
     private var tapID = AudioObjectID(kAudioObjectUnknown)
     private var aggregateID = AudioObjectID(kAudioObjectUnknown)
     private var procID: AudioDeviceIOProcID?
@@ -53,11 +54,9 @@ final class Recorder {
         let input = engine.inputNode
         let format = input.outputFormat(forBus: 0)
         guard format.sampleRate > 0 else { throw RecorderError.noMicrophone }
-        let file = try newPart("mic", format: format)
+        let file = try Part("mic", format: format, recorder: self)
         micFile = file
-        input.installTap(onBus: 0, bufferSize: 4096, format: format) { buffer, _ in
-            try? file.write(from: buffer)
-        }
+        input.installTap(onBus: 0, bufferSize: 4096, format: format) { buffer, _ in file.write(buffer) }
         try engine.start()
     }
 
@@ -101,11 +100,11 @@ final class Recorder {
         try check(AudioObjectGetPropertyData(tapID, &address, 0, nil, &size, &asbd), "read the system audio format")
         guard let format = AVAudioFormat(streamDescription: &asbd) else { throw RecorderError.coreAudio("read the system audio format", 0) }
 
-        let file = try newPart("sys", format: format)
+        let file = try Part("sys", format: format, recorder: self)
         sysFile = file
         try check(AudioDeviceCreateIOProcIDWithBlock(&procID, aggregateID, ioQueue) { _, input, _, _, _ in
             guard let buffer = AVAudioPCMBuffer(pcmFormat: format, bufferListNoCopy: input, deallocator: nil) else { return }
-            try? file.write(from: buffer)
+            file.write(buffer)
         }, "start the system audio capture")
         try check(AudioDeviceStart(aggregateID, procID), "start the system audio capture")
     }
@@ -132,7 +131,31 @@ final class Recorder {
 
     // MARK: Helpers
 
-    private func newPart(_ source: String, format: AVAudioFormat) throws -> AVAudioFile {
+    /// One source's current file; replaced every 5 minutes. Only touched from that source's audio thread.
+    private final class Part {
+        private let source: String
+        private let format: AVAudioFormat
+        private unowned let recorder: Recorder
+        private var file: AVAudioFile
+        private var opened = Date()
+
+        init(_ source: String, format: AVAudioFormat, recorder: Recorder) throws {
+            self.source = source
+            self.format = format
+            self.recorder = recorder
+            file = try recorder.newPart(source, format: format)
+        }
+
+        func write(_ buffer: AVAudioPCMBuffer) {
+            if Date().timeIntervalSince(opened) > 300, let next = try? recorder.newPart(source, format: format) {
+                file = next
+                opened = Date()
+            }
+            try? file.write(from: buffer)
+        }
+    }
+
+    fileprivate func newPart(_ source: String, format: AVAudioFormat) throws -> AVAudioFile {
         let ms = Int(Date().timeIntervalSince(startedAt) * 1000)
         let settings: [String: Any] = [
             AVFormatIDKey: kAudioFormatMPEG4AAC,

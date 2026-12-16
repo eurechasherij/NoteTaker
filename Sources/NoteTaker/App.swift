@@ -64,7 +64,7 @@ struct MenuBarLabel: View {
     @ViewBuilder private var label: some View {
         if let meeting = model.recording {
             Image(systemName: "record.circle.fill")
-            Text("\(Self.short(meeting.title)) · \(Int(calendar.now.timeIntervalSince(meeting.start) / 60))m")
+            Text("\(Self.short(meeting.title)) · \(model.elapsed)")
         } else if let next = calendar.upcoming.first(where: { $0.endDate > calendar.now }), next.startDate.timeIntervalSince(calendar.now) < 12 * 3600 {
             Image(systemName: "waveform")
             Text("\(Self.short(next.title ?? "Meeting")) · \(Self.until(next.startDate, from: calendar.now))")
@@ -189,160 +189,6 @@ struct EventRow: View {
     }
 }
 
-// MARK: Meetings window
-
-struct MeetingsView: View {
-    @EnvironmentObject var model: AppModel
-    @State private var selection: Meeting.ID?
-
-    var body: some View {
-        NavigationSplitView {
-            List(model.meetings, selection: $selection) { meeting in
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(meeting.title).lineLimit(1)
-                    HStack {
-                        Text(meeting.start.formatted(date: .abbreviated, time: .shortened))
-                        if meeting.status != .done { Text(meeting.status.rawValue) .foregroundStyle(meeting.status == .failed ? .red : .orange) }
-                    }
-                    .font(.caption).foregroundStyle(.secondary)
-                }
-                .contextMenu { Button("Move to Trash") { model.delete(meeting) } }
-            }
-            .overlay { if model.meetings.isEmpty { Text("No meetings yet. Start one from the menu bar.").foregroundStyle(.secondary) } }
-            .navigationSplitViewColumnWidth(min: 220, ideal: 260)
-        } detail: {
-            if let meeting = model.meetings.first(where: { $0.id == selection }) {
-                MeetingDetail(meeting: meeting)
-            } else {
-                UpcomingView()
-            }
-        }
-    }
-}
-
-/// Next 7 days, grouped by day: the date on the left, that day's meetings on the right.
-struct UpcomingView: View {
-    @EnvironmentObject var model: AppModel
-    @EnvironmentObject var calendar: CalendarModel
-
-    private var days: [(Date, [EKEvent])] {
-        let grouped = Dictionary(grouping: calendar.upcoming.filter { $0.endDate > calendar.now }) {
-            Calendar.current.startOfDay(for: $0.startDate)
-        }
-        return grouped.keys.sorted().map { ($0, grouped[$0]!) }
-    }
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Text("Upcoming").font(.headline).foregroundStyle(.secondary)
-                    Spacer()
-                    Button { calendar.refresh() } label: { Label("Refresh", systemImage: "arrow.clockwise") }
-                }
-                if calendar.access == .denied {
-                    Text("NoteTaker has no Calendar access. Allow it in System Settings > Privacy & Security > Calendars.")
-                        .foregroundStyle(.secondary)
-                } else if days.isEmpty {
-                    Text(calendar.access == .unknown ? "Waiting for Calendar access..." : "No meetings in the next 7 days.")
-                        .foregroundStyle(.secondary)
-                } else {
-                    VStack(spacing: 0) {
-                        ForEach(Array(days.enumerated()), id: \.element.0) { index, day in
-                            if index > 0 { Divider() }
-                            dayRow(day.0, day.1)
-                        }
-                    }
-                    .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 12))
-                    .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.quaternary))
-                }
-            }
-            .padding(24)
-            .frame(maxWidth: 640, alignment: .leading)
-        }
-    }
-
-    private func dayRow(_ day: Date, _ events: [EKEvent]) -> some View {
-        HStack(alignment: .top, spacing: 16) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(day.formatted(.dateTime.day())).font(.system(size: 28, weight: .medium)).monospacedDigit()
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(day.formatted(.dateTime.month(.abbreviated)))
-                    Text(day.formatted(.dateTime.weekday(.abbreviated)))
-                }
-                .foregroundStyle(.secondary)
-            }
-            .frame(width: 96, alignment: .leading)
-            VStack(alignment: .leading, spacing: 12) {
-                ForEach(events, id: \.eventIdentifier) { event in
-                    HStack(spacing: 10) {
-                        // The bar is the event's calendar color, so work and personal calendars stay apart.
-                        RoundedRectangle(cornerRadius: 1.5).fill(Color(cgColor: event.calendar.cgColor)).frame(width: 3)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(event.title ?? "Untitled").font(.title3)
-                            Text("\(event.startDate.formatted(date: .omitted, time: .shortened)) \u{2013} \(event.endDate.formatted(date: .omitted, time: .shortened))")
-                                .foregroundStyle(.secondary).monospacedDigit()
-                        }
-                    }
-                    .fixedSize(horizontal: false, vertical: true)
-                    .contextMenu {
-                        if event.meetLink != nil { Button("Join and record") { model.joinAndRecord(event) } }
-                        Button("Record") { model.startRecording(event: event) }
-                    }
-                }
-            }
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
-struct MeetingDetail: View {
-    @EnvironmentObject var model: AppModel
-    let meeting: Meeting
-    @State private var renameFrom = ""
-    @State private var renameTo = ""
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Button("Open note") { if let path = meeting.notePath { NSWorkspace.shared.open(URL(fileURLWithPath: path)) } }
-                    .disabled(meeting.notePath == nil)
-                Button("Show audio") { NSWorkspace.shared.activateFileViewerSelecting([meeting.dir]) }
-                Button("Transcribe again") { model.retranscribe(meeting) }
-                    .disabled(meeting.status == .recording || meeting.status == .transcribing || meeting.status == .summarizing)
-                Spacer()
-            }
-            if let error = meeting.error {
-                Text(error).foregroundStyle(meeting.status == .failed ? .red : .orange).textSelection(.enabled)
-            }
-            if meeting.notePath != nil {
-                HStack {
-                    TextField("Speaker", text: $renameFrom).frame(width: 140)
-                    Text("is")
-                    TextField("Real name", text: $renameTo).frame(width: 140)
-                    Button("Rename") { model.renameSpeaker(in: meeting, from: renameFrom, to: renameTo); renameFrom = ""; renameTo = "" }
-                        .disabled(renameFrom.isEmpty || renameTo.isEmpty)
-                }
-            }
-            ScrollView {
-                Text(note).font(.body).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
-            }
-        }
-        .padding()
-        .navigationTitle(meeting.title)
-    }
-
-    private var note: String {
-        switch meeting.status {
-        case .recording: return "Recording..."
-        case .transcribing: return "Transcribing on this Mac..."
-        case .summarizing: return "Writing the summary with Claude..."
-        default: return meeting.notePath.flatMap { try? String(contentsOfFile: $0, encoding: .utf8) } ?? ""
-        }
-    }
-}
-
 // MARK: Settings
 
 struct SettingsView: View {
@@ -360,7 +206,7 @@ struct SettingsView: View {
             Section("Whisper") {
                 PathField(title: "Model file", path: $model, prompt: "Choose a ggml .bin model", folder: false)
                 PathField(title: "VAD model (Silero)", path: $vadModel, prompt: "Optional, stops invented lines on silence", folder: false)
-                TextField("Language", text: $language, prompt: Text("auto, en, id"))
+                TextField("Languages", text: $language, prompt: Text("auto, or codes like en, id"))
             }
             Section("Notes") {
                 TextField("Your name", text: $yourName)

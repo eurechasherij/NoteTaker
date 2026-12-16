@@ -31,6 +31,8 @@ struct Pipeline {
     private func runNow(_ meeting: Meeting, update: (Meeting) -> Void) {
         var meeting = meeting
         func set(_ status: Meeting.Status, error: String? = nil) {
+            // Notes typed in the window while this runs are on disk; keep them.
+            meeting.notes = Meeting.load(meeting.dir)?.notes ?? meeting.notes
             meeting.status = status
             meeting.error = error
             try? meeting.save()
@@ -63,15 +65,21 @@ struct Pipeline {
 
         let whisper = try Transcriber(model: settings.model, vadModel: settings.vadModel, language: settings.language)
         var mic: [Segment] = [], call: [Segment] = []
+        var unreadable = 0
         for part in parts.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
             let name = part.deletingPathExtension().lastPathComponent
             let offset = (Double(name.split(separator: "-").last ?? "0") ?? 0) / 1000
-            let segments = try whisper.transcribe(part, offset: offset)
+            // A part still open when the app quit or crashed cannot be read; keep the rest of the meeting.
+            guard let segments = try? whisper.transcribe(part, offset: offset) else { unreadable += 1; continue }
             if name.hasPrefix("mic") { mic += segments } else { call += segments }
         }
+        guard unreadable < parts.count else { throw PipelineError.unreadableAudio }
 
         let timeline = Speakers.load(meeting.speakersFile, since: meeting.start)
-        let callLines = call.map { Line(start: $0.start, end: $0.end, speaker: timeline.speaker(from: $0.start, to: $0.end) ?? "Others", text: $0.text) }
+        let me = timeline.selfName(mic: mic, call: call)
+        let callLines = call.map {
+            Line(start: $0.start, end: $0.end, speaker: timeline.speaker(from: $0.start, to: $0.end, excluding: me) ?? "Others", text: $0.text)
+        }
         // With speakers instead of headphones the mic also hears the call; drop those echoes.
         let micLines = mic.filter { m in !call.contains { Self.isEcho(m, $0) } }
             .map { Line(start: $0.start, end: $0.end, speaker: settings.yourName, text: $0.text) }
@@ -136,6 +144,8 @@ struct Pipeline {
         - Recorded with NoteTaker, transcribed on this Mac with \(model)
 
         """
+        let notes = meeting.notes.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !notes.isEmpty { note += "\n## Your notes\n\n\(notes)\n" }
         if !summary.isEmpty { note += "\n\(summary.trimmingCharacters(in: .whitespacesAndNewlines))\n" }
         note += "\n## Transcript\n\n"
         note += lines.isEmpty ? "_No speech was found in the recording._\n" : render(lines) + "\n"
@@ -163,12 +173,13 @@ actor Queue {
 }
 
 enum PipelineError: LocalizedError {
-    case noAudio, noModel
+    case noAudio, noModel, unreadableAudio
 
     var errorDescription: String? {
         switch self {
         case .noAudio: "No audio was recorded for this meeting."
         case .noModel: "Choose a Whisper model file in Settings, then use Transcribe again."
+        case .unreadableAudio: "The audio files could not be read. NoteTaker probably quit while recording."
         }
     }
 }

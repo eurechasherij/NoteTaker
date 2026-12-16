@@ -10,6 +10,7 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp .build/release/NoteTaker "$app/Contents/MacOS/"
 cp Info.plist "$app/Contents/"
 cp AppIcon.icns "$app/Contents/Resources/"
-# Ad-hoc signature: macOS asks for microphone and system audio permission again after each rebuild.
-codesign --force --sign - "$app"
+# Ad-hoc signatures change every build; pinning the requirement to the bundle id keeps macOS
+# permissions (microphone, audio capture, calendars) across rebuilds.
+codesign --force --sign - -r='designated => identifier "dev.re.NoteTaker"' "$app"
 echo "installed $app"

@@ -20,14 +20,18 @@ new MutationObserver((mutations) => {
   }
 }).observe(document.body, { attributes: true, attributeFilter: ["class"], subtree: true });
 
+// Tiles also hold tooltips and button labels as text ("Pin X to your main screen", "Zoom in",
+// "You're continuously framed"); none of those is a name.
+const NOT_A_NAME = /\b(you|your|you’re|you're|pin|unpin|zoom|framed|video|screen|presentation)\b|[.?!]$/i;
+const SELF_HINT = /\(You\)|continuously framed|Others might still see/;
+
 function nameOf(tile) {
-  const self = tile.querySelector("[data-self-name]");
-  if (self) return { name: self.getAttribute("data-self-name") || "You", self: true };
-  // Icon ligatures such as "mic_off" or "more_vert" show up as text; real names do not look like that.
-  const line = tile.innerText.split("\n").map((s) => s.trim())
-    .find((s) => s && s.length < 60 && !/^[a-z_]+$/.test(s));
-  if (!line) return null;
-  return { name: line.replace(/\s*\(You\)$/, ""), self: line === "You" || /\(You\)$/.test(line) };
+  const self = Boolean(tile.querySelector("[data-self-name]")) || SELF_HINT.test(tile.innerText);
+  // Icon ligatures such as "mic_off" or "more_vert" show up as text too.
+  const name = tile.innerText.split("\n")
+    .map((s) => s.trim().replace(/\s*\((Presentation|You)\)$/i, ""))
+    .find((s) => s && s.length < 60 && !/^[a-z_]+$/.test(s) && !NOT_A_NAME.test(s));
+  return name ? { name, self } : null;
 }
 
 function report(change) {

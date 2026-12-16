@@ -38,6 +38,23 @@ struct Meeting: Codable, Identifiable, Hashable {
     var status = Status.recording
     var notePath: String?
     var error: String?
+    /// What you type in the window while the meeting runs; it goes into the note and the summary.
+    var notes = ""
+
+    init(title: String) { self.title = title }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        title = try c.decode(String.self, forKey: .title)
+        start = try c.decode(Date.self, forKey: .start)
+        end = try c.decodeIfPresent(Date.self, forKey: .end)
+        attendees = try c.decodeIfPresent([String].self, forKey: .attendees) ?? []
+        status = try c.decode(Status.self, forKey: .status)
+        notePath = try c.decodeIfPresent(String.self, forKey: .notePath)
+        error = try c.decodeIfPresent(String.self, forKey: .error)
+        notes = try c.decodeIfPresent(String.self, forKey: .notes) ?? ""
+    }
 
     static let root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("NoteTaker/meetings")
@@ -53,12 +70,15 @@ struct Meeting: Codable, Identifiable, Hashable {
         try encoder.encode(self).write(to: dir.appendingPathComponent("meeting.json"))
     }
 
-    static func loadAll() -> [Meeting] {
+    static func load(_ dir: URL) -> Meeting? {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
+        return try? decoder.decode(Meeting.self, from: Data(contentsOf: dir.appendingPathComponent("meeting.json")))
+    }
+
+    static func loadAll() -> [Meeting] {
         let dirs = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
-        return dirs.compactMap { try? decoder.decode(Meeting.self, from: Data(contentsOf: $0.appendingPathComponent("meeting.json"))) }
-            .sorted { $0.start > $1.start }
+        return dirs.compactMap(load).sorted { $0.start > $1.start }
     }
 }
 
@@ -69,6 +89,10 @@ final class AppModel: ObservableObject {
     @Published private(set) var meetings = Meeting.loadAll()
     @Published private(set) var recording: Meeting?
     @Published var lastError: String?
+    /// Recording time for the menu bar. A TimelineView or Text(style: .timer) in a MenuBarExtra label
+    /// re-renders without pause, pins a CPU core and starves the main thread.
+    @Published private(set) var elapsed = ""
+    private var elapsedTimer: Timer?
     /// Set by the menu bar label, which can open SwiftUI windows; the app delegate cannot.
     var openMeetings: (() -> Void)?
 
@@ -88,8 +112,9 @@ final class AppModel: ObservableObject {
         Task { await calendar.connect() }
     }
 
-    func startRecording(event: EKEvent?) {
-        guard recording == nil else { return }
+    @discardableResult
+    func startRecording(event: EKEvent?) -> Meeting.ID? {
+        guard recording == nil else { return recording?.id }
         let event = event ?? calendar.current()
         var meeting = Meeting(title: event?.title ?? "Meeting \(Date().formatted(date: .abbreviated, time: .shortened))")
         meeting.attendees = event?.attendeeNames ?? []
@@ -100,26 +125,42 @@ final class AppModel: ObservableObject {
             try recorder.start()
             self.recorder = recorder
             recording = meeting
+            elapsedTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+                Task { @MainActor in self?.elapsed = Pipeline.clock(Date().timeIntervalSince(meeting.start)) }
+            }
             upsert(meeting)
             lastError = nil
+            return meeting.id
         } catch {
             speakers.stop()
             try? FileManager.default.removeItem(at: meeting.dir)
             lastError = error.localizedDescription
+            return nil
         }
     }
 
-    func joinAndRecord(_ event: EKEvent) {
+    @discardableResult
+    func joinAndRecord(_ event: EKEvent) -> Meeting.ID? {
         if let link = event.meetLink { NSWorkspace.shared.open(link) }
-        startRecording(event: event)
+        return startRecording(event: event)
+    }
+
+    func setNotes(_ notes: String, for id: Meeting.ID) {
+        guard let i = meetings.firstIndex(where: { $0.id == id }) else { return }
+        meetings[i].notes = notes
+        if recording?.id == id { recording?.notes = notes }
+        try? meetings[i].save()
     }
 
     func stopRecording() {
         guard var meeting = recording else { return }
+        meeting.notes = meetings.first { $0.id == meeting.id }?.notes ?? meeting.notes
         recorder?.stop()
         recorder = nil
         speakers.stop()
         recording = nil
+        elapsedTimer?.invalidate()
+        elapsed = ""
         meeting.end = Date()
         process(meeting)
     }
@@ -127,6 +168,7 @@ final class AppModel: ObservableObject {
     func retranscribe(_ meeting: Meeting) { process(meeting) }
 
     func renameSpeaker(in meeting: Meeting, from old: String, to new: String) {
+        let new = new.trimmingCharacters(in: .whitespaces)
         guard let path = meeting.notePath, !old.isEmpty, !new.isEmpty,
               let text = try? String(contentsOfFile: path, encoding: .utf8) else { return }
         try? text.replacingOccurrences(of: "] \(old): ", with: "] \(new): ").write(toFile: path, atomically: true, encoding: .utf8)

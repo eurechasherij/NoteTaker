@@ -15,7 +15,7 @@ final class Transcriber {
     private static let backends: Void = ggml_backend_load_all()
     private let ctx: OpaquePointer
     private let vadModel: String?
-    private let language: String
+    private let languages: [String]
 
     init(model: String, vadModel: String?, language: String) throws {
         guard FileManager.default.fileExists(atPath: model) else { throw TranscriberError.missingModel(model) }
@@ -25,7 +25,7 @@ final class Transcriber {
         guard let ctx = whisper_init_from_file_with_params(model, params) else { throw TranscriberError.badModel(model) }
         self.ctx = ctx
         self.vadModel = vadModel.flatMap { FileManager.default.fileExists(atPath: $0) ? $0 : nil }
-        self.language = language.isEmpty ? "auto" : language
+        languages = language.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.filter { !$0.isEmpty }
     }
 
     deinit { whisper_free(ctx) }
@@ -51,7 +51,7 @@ final class Transcriber {
         params.print_progress = false
         params.print_realtime = false
         params.print_timestamps = false
-        let lang = strdup(language)
+        let lang = strdup(pickLanguage(samples))
         let vad = vadModel.map { strdup($0) }
         defer { free(lang); vad.map { free($0) } }
         params.language = UnsafePointer(lang)
@@ -72,6 +72,20 @@ final class Transcriber {
                 text: text
             )
         }
+    }
+
+    /// "auto" lets Whisper choose; "en, id" picks the likelier of those two for each piece, so a short
+    /// Indonesian piece is not taken for Portuguese or Russian; one code is used as given.
+    private func pickLanguage(_ samples: [Float]) -> String {
+        guard languages.count > 1 else { return languages.first ?? "auto" }
+        let threads = Int32(min(8, ProcessInfo.processInfo.activeProcessorCount))
+        var probs = [Float](repeating: 0, count: Int(whisper_lang_max_id()) + 1)
+        let ok = samples.withUnsafeBufferPointer { whisper_pcm_to_mel(ctx, $0.baseAddress, Int32($0.count), threads) } == 0
+            && whisper_lang_auto_detect(ctx, 0, threads, &probs) >= 0
+        guard ok else { return languages[0] }
+        return languages.max { a, b in
+            probs[Int(max(0, whisper_lang_id(a)))] < probs[Int(max(0, whisper_lang_id(b)))]
+        } ?? languages[0]
     }
 
     /// Streams a file as 16 kHz mono pieces of 25 to 30 seconds, cut at the quietest 100 ms
