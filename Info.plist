@@ -11,7 +11,6 @@
 	<key>LSMinimumSystemVersion</key><string>26.0</string>
 	<key>CFBundleURLTypes</key>
 	<array><dict><key>CFBundleURLName</key><string>NoteTaker</string><key>CFBundleURLSchemes</key><array><string>notetaker</string></array></dict></array>
-	<key>LSUIElement</key><true/>
 	<key>NSMicrophoneUsageDescription</key><string>NoteTaker records your side of the meeting.</string>
 	<key>NSAudioCaptureUsageDescription</key><string>NoteTaker records the call audio so the meeting can be transcribed on this Mac.</string>
 	<key>NSCalendarsFullAccessUsageDescription</key><string>NoteTaker shows your next meetings and uses their title and guests for the notes.</string>

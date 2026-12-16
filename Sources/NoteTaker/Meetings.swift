@@ -69,6 +69,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var meetings = Meeting.loadAll()
     @Published private(set) var recording: Meeting?
     @Published var lastError: String?
+    /// Set by the menu bar label, which can open SwiftUI windows; the app delegate cannot.
+    var openMeetings: (() -> Void)?
 
     let calendar = CalendarModel()
     private var recorder: Recorder?

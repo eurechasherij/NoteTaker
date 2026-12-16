@@ -20,7 +20,6 @@ struct NoteTakerApp: App {
             MeetingsView().environmentObject(model).environmentObject(model.calendar)
         }
         .defaultSize(width: 900, height: 600)
-        .defaultLaunchBehavior(.suppressed)
 
         Settings { SettingsView() }
     }
@@ -28,6 +27,15 @@ struct NoteTakerApp: App {
 
 /// notetaker://record and notetaker://stop, for Shortcuts, Raycast or a script.
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    /// Clicking the Dock icon with no window open brings the Meetings window back.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        if !hasVisibleWindows { Task { @MainActor in AppModel.shared.openMeetings?() } }
+        return true
+    }
+
+    /// Closing the window keeps the app running for the menu bar and recordings.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
     func application(_ application: NSApplication, open urls: [URL]) {
         Task { @MainActor in
             for url in urls {
@@ -47,8 +55,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 struct MenuBarLabel: View {
     @ObservedObject var model: AppModel
     @ObservedObject var calendar: CalendarModel
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
+        label.onAppear { model.openMeetings = { openWindow(id: "meetings") } }
+    }
+
+    @ViewBuilder private var label: some View {
         if let meeting = model.recording {
             Image(systemName: "record.circle.fill")
             Text("\(Self.short(meeting.title)) · \(Int(calendar.now.timeIntervalSince(meeting.start) / 60))m")
