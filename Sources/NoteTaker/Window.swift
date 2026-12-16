@@ -40,7 +40,7 @@ struct MeetingsView: View {
                 }
             case let .meeting(id):
                 if let meeting = model.meetings.first(where: { $0.id == id }) {
-                    MeetingDetail(meeting: meeting)
+                    MeetingDetail(meeting: meeting).id(meeting.id)
                 } else {
                     UpcomingView(select: { selection = $0 })
                 }
@@ -53,6 +53,7 @@ struct MeetingsView: View {
                 Button { selection = .meeting(model.newNote()) } label: {
                     Label("New note", systemImage: "square.and.pencil")
                 }
+                .labelStyle(.titleAndIcon)
                 .help("Start a note without recording. You can still record into it later.")
                 .keyboardShortcut("n", modifiers: .command)
             }
@@ -62,11 +63,13 @@ struct MeetingsView: View {
                         Label("Stop recording", systemImage: "stop.circle.fill")
                     }
                     .tint(.red)
+                    .labelStyle(.titleAndIcon)
                     .help("Stop and transcribe")
                 } else {
                     Button { if let id = model.startRecording(event: nil) { selection = .meeting(id) } } label: {
                         Label("New recording", systemImage: "record.circle")
                     }
+                    .labelStyle(.titleAndIcon)
                     .help("Start a new note and record now. A meeting on the calendar right now gives it its title.")
                 }
             }
@@ -278,6 +281,7 @@ struct MeetingDetail: View {
     @AppStorage(Setting.yourName) private var yourName = ""
     let meeting: Meeting
     @State private var renaming: String?
+    @State private var addingNotes = false
     @State private var newName = ""
 
     var body: some View {
@@ -383,7 +387,17 @@ struct MeetingDetail: View {
         }
     }
 
-    private var notes: some View {
+    /// After the meeting an empty notes box is only clutter; it stays a button until asked for.
+    @ViewBuilder private var notes: some View {
+        if meeting.notes.isEmpty, !addingNotes, meeting.status != .note, meeting.status != .recording {
+            Button { addingNotes = true } label: { Label("Add notes", systemImage: "plus") }
+                .buttonStyle(.bordered)
+        } else {
+            notesEditor
+        }
+    }
+
+    private var notesEditor: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Your notes").font(.headline)
             TextEditor(text: Binding(get: { meeting.notes }, set: { model.setNotes($0, for: meeting.id) }))
@@ -409,18 +423,37 @@ struct MeetingDetail: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Transcript").font(.title3.bold())
             if lines.isEmpty { Text("No speech was found in the recording.").foregroundStyle(.secondary) }
-            ForEach(lines) { line in
-                HStack(alignment: .firstTextBaseline, spacing: 12) {
-                    Text(line.time).font(.callout).monospacedDigit().foregroundStyle(.secondary).frame(width: 52, alignment: .leading)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(line.speaker).fontWeight(.semibold)
-                            .foregroundStyle(line.speaker == yourName ? Color.secondary : Color.primary)
-                            .contextMenu { Button("Rename \u{201C}\(line.speaker)\u{201D}...") { newName = ""; renaming = line.speaker } }
+            let colors = speakerColors(lines)
+            ForEach(Array(lines.enumerated()), id: \.element.id) { index, line in
+                let color = colors[line.speaker] ?? .secondary
+                let sameSpeaker = index > 0 && lines[index - 1].speaker == line.speaker
+                HStack(alignment: .top, spacing: 12) {
+                    Text(line.time).font(.callout).monospacedDigit().foregroundStyle(.secondary)
+                        .frame(width: 52, alignment: .leading).padding(.top, sameSpeaker ? 0 : 20)
+                    // The bar carries the speaker's color down every line, so a long turn stays readable.
+                    RoundedRectangle(cornerRadius: 1.5).fill(color.opacity(0.7)).frame(width: 3)
+                    VStack(alignment: .leading, spacing: 3) {
+                        if !sameSpeaker {
+                            Text(line.speaker).fontWeight(.semibold).foregroundStyle(color)
+                                .contextMenu { Button("Rename \u{201C}\(line.speaker)\u{201D}...") { newName = ""; renaming = line.speaker } }
+                        }
                         Text(line.text).textSelection(.enabled)
                     }
                 }
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, sameSpeaker ? -6 : 4)
             }
         }
+    }
+
+    /// A color per person in order of first appearance; you stay gray, "Others" stays gray.
+    private func speakerColors(_ lines: [TranscriptLine]) -> [String: Color] {
+        let palette: [Color] = [.blue, .orange, .green, .purple, .pink, .teal, .brown, .indigo]
+        var colors: [String: Color] = [:]
+        for speaker in lines.map(\.speaker) where colors[speaker] == nil {
+            colors[speaker] = speaker == yourName || speaker == "Others" ? .secondary : palette[colors.values.filter { $0 != .secondary }.count % palette.count]
+        }
+        return colors
     }
 
     // MARK: Reading the note file
