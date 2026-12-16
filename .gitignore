@@ -1,3 +1,4 @@
 .build/
 *.app
 AppIcon-preview.png
+extension-icon-preview.png
