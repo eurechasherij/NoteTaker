@@ -10,6 +10,10 @@ struct Segment: Codable {
 /// Runs whisper.cpp inside the app. The model is loaded for one meeting and freed right after,
 /// so nothing stays in memory between meetings.
 final class Transcriber {
+    /// Every language the Whisper library knows, as (code, name), sorted by name. Needs no model.
+    static let languages: [(code: String, name: String)] = (0...whisper_lang_max_id())
+        .map { (String(cString: whisper_lang_str($0)), String(cString: whisper_lang_str_full($0)).capitalized) }
+        .sorted { $0.name < $1.name }
     private static let rate = 16_000.0
     // Homebrew's ggml loads its CPU and Metal backends as plugins; nothing works until they are loaded.
     private static let backends: Void = ggml_backend_load_all()

@@ -206,7 +206,28 @@ struct SettingsView: View {
             Section("Whisper") {
                 PathField(title: "Model file", path: $model, prompt: "Choose a ggml .bin model", folder: false)
                 PathField(title: "VAD model (Silero)", path: $vadModel, prompt: "Optional, stops invented lines on silence", folder: false)
-                TextField("Languages", text: $language, prompt: Text("auto, or codes like en, id"))
+            }
+            Section {
+                ForEach(spoken, id: \.self) { code in
+                    HStack {
+                        Text(Self.name(code))
+                        Spacer()
+                        Button { spoken = spoken.filter { $0 != code } } label: { Image(systemName: "minus.circle") }
+                            .buttonStyle(.borderless)
+                            .help("Remove \(Self.name(code))")
+                    }
+                }
+                Picker("Add a language", selection: Binding(get: { "" }, set: { if !$0.isEmpty { spoken += [$0] } })) {
+                    Text("Choose...").tag("")
+                    ForEach(Transcriber.languages.filter { !spoken.contains($0.code) }, id: \.code) { Text($0.name).tag($0.code) }
+                }
+            } header: {
+                Text("Languages spoken in your meetings")
+            } footer: {
+                Text(spoken.isEmpty
+                     ? "None chosen: Whisper guesses the language of each part, and can mistake short phrases for another language."
+                     : "Each part of a meeting is transcribed as the likeliest of these.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
             Section("Notes") {
                 TextField("Your name", text: $yourName)
@@ -220,6 +241,16 @@ struct SettingsView: View {
         }
         .formStyle(.grouped)
         .frame(width: 560)
+    }
+
+    /// Stored as "en, id"; "auto" or empty means none chosen.
+    private var spoken: [String] {
+        get { language.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty && $0 != "auto" } }
+        nonmutating set { language = newValue.isEmpty ? "auto" : newValue.joined(separator: ", ") }
+    }
+
+    static func name(_ code: String) -> String {
+        Transcriber.languages.first { $0.code == code }?.name ?? code
     }
 }
 
