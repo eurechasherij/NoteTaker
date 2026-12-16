@@ -18,11 +18,11 @@ enum Setting {
         UserDefaults.standard.register(defaults: [
             language: "auto",
             yourName: NSFullUserName().split(separator: " ").first.map(String.init) ?? "Me",
-            outputFolder: NSHomeDirectory() + "/Personal/recall/raw/meetings",
+            outputFolder: NSHomeDirectory() + "/Documents/NoteTaker",
             claudePath: NSHomeDirectory() + "/.local/bin/claude",
             summarize: true,
-            // Meetings whose title has one of these words stay in the app and never reach the wiki.
-            privateKeywords: "pentest, pen-test, resecure",
+            // Meetings whose title has one of these words stay in the app folder, not the notes folder.
+            privateKeywords: "",
         ])
     }
 }

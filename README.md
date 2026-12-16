@@ -1,13 +1,13 @@
 # NoteTaker
 
-A small macOS menu bar app that records meetings and writes notes into the ReCall wiki. Everything runs on this Mac:
+A small macOS menu bar app that records meetings and writes Markdown notes. Everything runs on this Mac:
 
 - **Recording**: your microphone and the call audio (all system audio, through a Core Audio tap) go to separate files in `~/Library/Application Support/NoteTaker/meetings/<id>/`. No bot joins the call.
 - **Transcription**: whisper.cpp runs inside the app with the model file you choose in Settings. It is loaded only while a meeting is transcribed, then freed. No server, no login service, no cloud speech-to-text.
 - **Speaker names**: your mic lines get your name. Call lines get the name Google Meet showed as speaking (needs the extension below), else "Others".
 - **Summary**: the transcript text goes to Claude Code (`claude -p`, your own subscription). The audio never leaves the Mac.
 - **Calendar**: Google Calendar through macOS Calendar. The menu shows your next meetings, has a refresh button, and re-syncs every 15 minutes, so moved or cancelled meetings update.
-- **Output**: `<date>-<title>-<id8>.md` in the notes folder (default `~/Personal/recall/raw/meetings`). Meetings whose title contains a private keyword (default `pentest, pen-test, resecure`) stay in the app folder.
+- **Output**: `<date>-<title>-<id8>.md` in the notes folder you choose (default `~/Documents/NoteTaker`). Meetings whose title contains one of your private keywords (set in Settings) stay in the app folder.
 
 ## Requirements
 
